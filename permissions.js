@@ -108,6 +108,28 @@ function enforceConfigDir(dir, { uid, gid, canChown, fsApi = fs }) {
   return changes;
 }
 
+// The directories under `root` (relative paths, parents before children; '' is root itself when includeRoot is set),
+// skipping hidden entries, lftp temp files and symlinks. Used to chmod pushed folders explicitly on the remote side,
+// because lftp's chmod -R changes the files below a folder but left the folders themselves at the server's umask.
+function listDirsForChmod(root, { max = 1500, maxDepth = 16, includeRoot = false, fsApi = fs } = {}) {
+  const out = includeRoot ? [''] : [];
+  const queue = [['', 0]];
+  while (queue.length && out.length < max) {
+    const [rel, depth] = queue.shift();
+    if (depth >= maxDepth) continue;
+    let entries;
+    try { entries = fsApi.readdirSync(path.join(root, rel), { withFileTypes: true }); } catch (e) { continue; }
+    for (const e of entries) {
+      if (!e.isDirectory() || e.isSymbolicLink() || e.name.startsWith('.') || e.name.endsWith('.lftp')) continue;
+      const child = rel ? `${rel}/${e.name}` : e.name;
+      out.push(child);
+      if (out.length >= max) break;
+      queue.push([child, depth + 1]);
+    }
+  }
+  return out;
+}
+
 // Creates the private runtime directory for the SSH key copies, owned by the unprivileged user.
 function prepareRuntimeDir(dir, { uid, gid, canChown, fsApi = fs }) {
   fsApi.mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -217,5 +239,5 @@ function safeEnforce(dir, opts) {
 module.exports = {
   DEFAULT_PUID, DEFAULT_PGID, DEFAULT_UMASK, CONFIG_FILE_MODES, CONFIG_DIR_MODE,
   parseUmask, parseId, formatMode, desiredConfigMode, dirWritableBy,
-  enforceConfigDir, prepareRuntimeDir, ensureAccount, dropPrivileges, bootstrap
+  enforceConfigDir, prepareRuntimeDir, listDirsForChmod, ensureAccount, dropPrivileges, bootstrap
 };

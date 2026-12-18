@@ -94,6 +94,21 @@ test('enforceConfigDir turns a 666 folder (no execute) into 755 and a 666 subfol
   assert.strictEqual(mode(path.join(d, 'public')), 0o775);
 });
 
+test('listDirsForChmod lists folders parents first, skips hidden, .lftp and symlinks, and honors the cap', () => {
+  const d = tmp();
+  fs.mkdirSync(path.join(d, 'misc', 'sub', 'deep'), { recursive: true });
+  fs.mkdirSync(path.join(d, 'tv'));
+  fs.mkdirSync(path.join(d, '.hidden'));
+  fs.mkdirSync(path.join(d, 'x.lftp'));
+  fs.symlinkSync(path.join(d, 'tv'), path.join(d, 'link'));
+  fs.writeFileSync(path.join(d, 'a.mkv'), 'x');
+  assert.deepStrictEqual(perms.listDirsForChmod(d), ['misc', 'tv', 'misc/sub', 'misc/sub/deep']);
+  assert.deepStrictEqual(perms.listDirsForChmod(d, { includeRoot: true })[0], '');
+  assert.strictEqual(perms.listDirsForChmod(d, { max: 2 }).length, 2);
+  assert.deepStrictEqual(perms.listDirsForChmod(d, { maxDepth: 1 }), ['misc', 'tv']);
+  assert.deepStrictEqual(perms.listDirsForChmod(path.join(d, 'nope')), []);
+});
+
 test('enforceConfigDir keeps a stricter directory mode', () => {
   const d = tmp();
   fs.chmodSync(d, 0o750);

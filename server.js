@@ -241,13 +241,30 @@ function normalizeLocalModesSync(dir, workflow) {
 // `|| echo -n` keeps a failed chmod (an item that was excluded or not owned) from becoming the script's exit status.
 const REMOTE_CHMOD_MODE = 'ug+rwX,o+rX';
 function remoteModeCommands(localDir, remoteRootRaw) {
-  let names = [];
+  // The items to chmod -R: a top-level file itself, and for a top-level folder (typically a category such as tv/ or
+  // misc/ that already exists remotely) each item inside it, so an existing remote category is not walked in full.
+  const rels = [];
+  const visible = (n) => !n.startsWith('.') && !n.endsWith('.lftp');
   try {
-    names = fs.readdirSync(localDir).filter((n) => !n.startsWith('.') && !n.endsWith('.lftp'));
+    for (const entry of fs.readdirSync(localDir, { withFileTypes: true })) {
+      if (!visible(entry.name) || entry.isSymbolicLink()) continue;
+      if (!entry.isDirectory()) { rels.push(entry.name); continue; }
+      let inner = [];
+      try { inner = fs.readdirSync(path.join(localDir, entry.name)).filter(visible); } catch (e) { /* unreadable: skip */ }
+      for (const child of inner) rels.push(`${entry.name}/${child}`);
+    }
   } catch (e) { return ''; }
-  if (names.length > 300) names = names.slice(0, 300);
   const root = trimTrailing(remoteRootRaw, '/');
-  return names.map((n) => `chmod -f -R ${REMOTE_CHMOD_MODE} "${escapeLftpArg(`${root}/${n}`)}" || echo -n\n`).join('');
+  // chmod -R changes the files, but a pushed folder keeps the server's umask (755), so folders get an explicit mode too.
+  const files = rels.slice(0, 600).map((r) => `chmod -f -R ${REMOTE_CHMOD_MODE} "${escapeLftpArg(`${root}/${r}`)}" || echo -n\n`).join('');
+  return files + remoteDirModeCommands(localDir, root);
+}
+
+// Explicit folder modes (775) for every folder under localDir, as lftp chmod lines relative to remoteRoot.
+function remoteDirModeCommands(localDir, remoteRoot, includeRoot = false) {
+  const dirs = require('./permissions').listDirsForChmod(localDir, { includeRoot });
+  const root = trimTrailing(remoteRoot, '/');
+  return dirs.map((d) => `chmod -f 775 "${escapeLftpArg(d ? `${root}/${d}` : root)}" || echo -n\n`).join('');
 }
 
 // Every process a push or pull sync starts is launched through a symlink
@@ -4494,7 +4511,10 @@ function pushSingleItem(localAbsPath, itemName, isDirectory, callback) {
 
     if (!dryRun) normalizeLocalModesSync(localAbsPath, 'push');
     cmd += `mirror ${mirrorFlags} "${escapedLocal}/" "${remoteDest}"\n`;
-    if (!dryRun) cmd += `chmod -f -R ${REMOTE_CHMOD_MODE} "${remoteDest}" || echo -n\n`;
+    if (!dryRun) {
+      cmd += `chmod -f -R ${REMOTE_CHMOD_MODE} "${remoteDest}" || echo -n\n`;
+      cmd += remoteDirModeCommands(localAbsPath, `${trimTrailing(remotePull, '/')}/${itemName}`, true);
+    }
   } else {
     cmd += `put -c "${escapedLocal}" -o "${remoteDest}"\n`;
     // put leaves the mode to the remote side's umask; set one the torrent client can read and move
