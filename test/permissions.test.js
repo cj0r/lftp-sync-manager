@@ -40,6 +40,10 @@ test('desiredConfigMode: managed names get fixed modes, others only lose world-w
   assert.strictEqual(perms.desiredConfigMode('Dockerfile', false, 0o666), 0o664);
   assert.strictEqual(perms.desiredConfigMode('Dockerfile', false, 0o644), null);
   assert.strictEqual(perms.desiredConfigMode('.git', true, 0o777), 0o775);
+  assert.strictEqual(perms.desiredConfigMode('public', true, 0o666), 0o775);
+  assert.strictEqual(perms.desiredConfigMode('public', true, 0o664), 0o775);
+  assert.strictEqual(perms.desiredConfigMode('public', true, 0o755), null);
+  assert.strictEqual(perms.desiredConfigMode('private', true, 0o700), null);
   assert.strictEqual(perms.desiredConfigMode('compose.yaml', false, 0o600), null);
 });
 
@@ -76,6 +80,18 @@ test('enforceConfigDir fixes the dir and entries, never reads contents, and is i
   assert.strictEqual(mode(path.join(d, '.git', 'HEAD')), 0o666);
   assert.deepStrictEqual(perms.enforceConfigDir(d, { uid: process.getuid(), gid: process.getgid(), canChown: false }), []);
   assert.strictEqual(fs.readFileSync(path.join(d, 'id_rsa'), 'utf8'), 'SECRET-KEY-MATERIAL');
+});
+
+test('enforceConfigDir turns a 666 folder (no execute) into 755 and a 666 subfolder into 775', () => {
+  const d = tmp();
+  fs.chmodSync(d, 0o666 | 0o100);                     // keep the test itself able to enter it
+  fs.mkdirSync(path.join(d, 'public'));
+  fs.chmodSync(path.join(d, 'public'), 0o666 | 0o100);
+  fs.chmodSync(d, 0o766);
+  fs.chmodSync(path.join(d, 'public'), 0o766);
+  perms.enforceConfigDir(d, { uid: process.getuid(), gid: process.getgid(), canChown: false });
+  assert.strictEqual(mode(d), 0o755);
+  assert.strictEqual(mode(path.join(d, 'public')), 0o775);
 });
 
 test('enforceConfigDir keeps a stricter directory mode', () => {
@@ -130,7 +146,8 @@ test('ensureAccount adds a passwd and group entry only when the ids are missing'
   fs.writeFileSync(pw, 'root:x:0:0:root:/root:/bin/sh\nnobody:x:65534:65534:nobody:/:/sbin/nologin\n');
   fs.writeFileSync(gr, 'root:x:0:\nusers:x:100:\n');
   assert.deepStrictEqual(perms.ensureAccount(99, 100, { passwdFile: pw, groupFile: gr }), ['user']);
-  assert.match(fs.readFileSync(pw, 'utf8'), /^lftpsync:x:99:100:/m);
+  assert.match(fs.readFileSync(pw, 'utf8'), /^lftpsync:x:99:100:.*:\/bin\/sh$/m);
+  assert.doesNotMatch(fs.readFileSync(pw, 'utf8'), /nologin\n$/);
   assert.deepStrictEqual(perms.ensureAccount(99, 100, { passwdFile: pw, groupFile: gr }), []);
   assert.deepStrictEqual(perms.ensureAccount(1234, 5678, { passwdFile: pw, groupFile: gr }), ['group', 'user']);
   assert.match(fs.readFileSync(gr, 'utf8'), /^lftpsync:x:5678:/m);

@@ -54,8 +54,10 @@ function desiredConfigMode(name, isDir, currentMode) {
   let want;
   if (Object.prototype.hasOwnProperty.call(CONFIG_FILE_MODES, name) && !isDir) {
     want = CONFIG_FILE_MODES[name];
+  } else if (isDir) {
+    want = (cur & ~0o002) | ((cur & 0o444) >> 2);       // unmanaged folder: no world-write, and execute wherever it has read
   } else {
-    want = cur & ~0o002;                              // unmanaged entry: only remove world-write
+    want = cur & ~0o002;                              // unmanaged file: only remove world-write
   }
   return want === cur ? null : want;
 }
@@ -94,7 +96,7 @@ function enforceConfigDir(dir, { uid, gid, canChown, fsApi = fs }) {
 
   // The directory itself: no group or world write; a stricter mode (750, 700) chosen by the user is kept.
   const top = fsApi.statSync(dir);
-  fix(dir, top, '.', ((top.mode & 0o777) & ~0o022) | 0o700);
+  fix(dir, top, '.', (((top.mode & 0o777) & ~0o022) | 0o700) | ((top.mode & 0o444) >> 2));
 
   for (const entry of fsApi.readdirSync(dir, { withFileTypes: true })) {
     if (entry.isSymbolicLink()) continue;
@@ -115,6 +117,8 @@ function prepareRuntimeDir(dir, { uid, gid, canChown, fsApi = fs }) {
 
 // ssh refuses to run as a uid that has no passwd entry ("No user exists for uid"), and the base image has none
 // for 99. Adds a minimal account (and group, if the gid has none) for the configured ids. No-op if present.
+// The shell must be a real one: lftp starts its connect program through the user's shell, and /sbin/nologin
+// makes every connection fail with "This account is not available".
 function ensureAccount(uid, gid, { passwdFile = '/etc/passwd', groupFile = '/etc/group', fsApi = fs } = {}) {
   const added = [];
   const hasId = (file, idx, id) => {
@@ -127,7 +131,7 @@ function ensureAccount(uid, gid, { passwdFile = '/etc/passwd', groupFile = '/etc
     added.push('group');
   }
   if (!hasId(passwdFile, 2, uid)) {
-    fsApi.appendFileSync(passwdFile, `lftpsync:x:${uid}:${gid}:LFTP Sync Manager:/tmp:/sbin/nologin\n`);
+    fsApi.appendFileSync(passwdFile, `lftpsync:x:${uid}:${gid}:LFTP Sync Manager:/tmp:/bin/sh\n`);
     added.push('user');
   }
   return added;

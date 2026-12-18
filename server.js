@@ -235,6 +235,21 @@ function normalizeLocalModesSync(dir, workflow) {
   }
 }
 
+// After a push, set group-writable modes on what was pushed. lftp's mirror -R does not carry the local modes to the
+// remote side (the seedbox's own umask decides, typically 644/755), so the pushed top-level items get an explicit
+// chmod. Only the names found in the local push folder before the run are touched, never the whole remote folder.
+// `|| echo -n` keeps a failed chmod (an item that was excluded or not owned) from becoming the script's exit status.
+const REMOTE_CHMOD_MODE = 'ug+rwX,o+rX';
+function remoteModeCommands(localDir, remoteRootRaw) {
+  let names = [];
+  try {
+    names = fs.readdirSync(localDir).filter((n) => !n.startsWith('.') && !n.endsWith('.lftp'));
+  } catch (e) { return ''; }
+  if (names.length > 300) names = names.slice(0, 300);
+  const root = trimTrailing(remoteRootRaw, '/');
+  return names.map((n) => `chmod -f -R ${REMOTE_CHMOD_MODE} "${escapeLftpArg(`${root}/${n}`)}" || echo -n\n`).join('');
+}
+
 // Every process a push or pull sync starts is launched through a symlink
 // named after its workflow (lftp-push, ssh-pull, ...). The kernel names a
 // process after the file it was started from, so these names show in
@@ -2759,10 +2774,12 @@ set net:reconnect-interval-max 10
     });
   }
 
+  // Read before the run: with --Remove-source-files the local items are gone afterwards.
+  const pushChmodLines = config.syncDryRun ? '' : remoteModeCommands(localPush, remotePull);
   lftpCommands += `
 mkdir -f "${escapedRemotePull}"
 mirror ${mirrorFlags} "${escapedPushSrc}" "${escapedRemotePull}"
-wait all
+${config.syncDryRun ? '' : pushChmodLines}wait all
 quit
 `;
 
@@ -4477,6 +4494,7 @@ function pushSingleItem(localAbsPath, itemName, isDirectory, callback) {
 
     if (!dryRun) normalizeLocalModesSync(localAbsPath, 'push');
     cmd += `mirror ${mirrorFlags} "${escapedLocal}/" "${remoteDest}"\n`;
+    if (!dryRun) cmd += `chmod -f -R ${REMOTE_CHMOD_MODE} "${remoteDest}" || echo -n\n`;
   } else {
     cmd += `put -c "${escapedLocal}" -o "${remoteDest}"\n`;
     // put leaves the mode to the remote side's umask; set one the torrent client can read and move

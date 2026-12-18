@@ -48,6 +48,9 @@ echo "$st" | grep -Eq '^Umask:[[:space:]]+0*2$' || fail "umask is not 002"
 [ "$(mode "$work/config/push-sync.log")" = 664 ] || fail "a new log file is not 664"
 docker exec lsm-perm sh -c 'ls -ld /run/lftp | cut -c1-10' | grep -q '^drwx------' || fail "/run/lftp is not private"
 docker exec lsm-perm sh -c 'ssh -V' >/dev/null 2>&1 || fail "ssh does not start"
+docker exec lsm-perm grep -q '^lftpsync:x:99:100:.*:/bin/sh$' /etc/passwd || fail "the account added for 99:100 does not have /bin/sh as its shell (nologin makes lftp fail)"
+out="$(docker exec -u 99:100 lsm-perm lftp -c 'set net:max-retries 1; set net:reconnect-interval-base 1; set sftp:connect-program "ssh -a -x -o ConnectTimeout=3"; open -u u,p sftp://127.0.0.1:1; ls' 2>&1 || true)"
+echo "$out" | grep -qi 'not available' && fail "lftp as 99:100 reports: $out"
 docker exec -u 99:100 lsm-perm sh -c 'ssh -G example.invalid >/dev/null 2>/tmp/ssh-err || { cat /tmp/ssh-err; exit 1; }' || fail "ssh cannot run as 99:100 (no passwd entry?)"
 docker rm -f lsm-perm >/dev/null
 
