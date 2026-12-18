@@ -92,6 +92,8 @@ docker compose up -d
 
 | Variable | Default | What it does |
 | :--- | :--- | :--- |
+| `PUID` / `PGID` | `99` / `100` | The user and group the app, lftp and ssh run as (Unraid's `nobody:users`). The container starts as root only to prepare `/config`, then drops to this user before anything transfers. `PUID=0` keeps running as root. |
+| `UMASK` | `002` | Octal umask for everything the app creates: `002` gives files 664 and folders 775, `000` gives 666 and 777 (for apps that run with `UMASK=000`), `022` gives 644 and 755. |
 | `PORT` | `9342` | Port the web UI listens on inside the container. |
 | `CONFIG_DIR` | `/config` | Where settings, keys, history and logs are kept. |
 | `TRUST_PROXY` | `loopback, linklocal, uniquelocal` | Which reverse proxies may set `X-Forwarded-For` and `X-Forwarded-Proto`. See [Reverse proxy](#reverse-proxy). |
@@ -179,6 +181,12 @@ sync.example.com {
 At startup the app copies `id_rsa` and `known_hosts` to `/run/lftp` inside the container (mode `0600`), and ssh reads those copies, so syncs don't read `/config` on every connection. A host key accepted for the first time is written back to `/config/known_hosts` within a few seconds. If you replace `id_rsa` or edit `known_hosts` by hand, restart the container so it picks up the change. Generating a key in the app needs no restart.
 
 `config.json` holds the key that signs sign-in cookies, the two-factor secret, notification tokens and, until you switch to an SSH key, the SFTP password in plain text. The app writes it readable only by its owner (`0600`) and tightens an existing file on start; `id_rsa` is `0600` too. Keep the folder off world-readable shares and out of backups stored somewhere less protected than the server.
+
+### File ownership and modes
+
+The app runs as `PUID:PGID` with `UMASK`, so files it creates in `/local-pull`, `/local-push` and `/config` are owned by that user. Pulls do not copy the remote side's modes (`mirror --no-perms`): new files and folders get their mode from `UMASK`. After each sync, entries below `ug+rwX,o+rX` (files 664, folders 775) are raised to it, so apps with the same group, such as Sonarr and Radarr, can move and delete them. Before a push, local entries below that are raised the same way, so the remote copy is group-writable for the seedbox's torrent client; a single file pushed from the Explorer gets mode `666` minus `UMASK` set explicitly. Nothing is chowned recursively in `/local-pull` or `/local-push`.
+
+At every start `/config` itself is set to at most `755`, `config.json` and `id_rsa` to `600`, `id_rsa.pub` and `known_hosts` to `644`, `history.json` and the logs to `664`, and anything else loses world-write. Only the first level of `/config` is looked at, and no file is read. If `/config` cannot be made writable for `PUID:PGID` (for example a network share that refuses `chown`), the container stays root and logs why instead of failing to start.
 
 ### Good to know
 

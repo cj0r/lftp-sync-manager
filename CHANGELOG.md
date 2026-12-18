@@ -2,6 +2,14 @@
 
 Every release of LFTP Sync Manager, newest first. Versions follow [semantic versioning](https://semver.org): a new major version means a setting or the `/config` layout has to change by hand.
 
+## Unreleased
+
+- The container still starts as root, but now drops to `PUID:PGID` (default 99:100) with a configurable `UMASK` (default 002) before the web server or any lftp and ssh process starts. Everything the app creates is owned by that user. If `/config` cannot be made writable for it, the container stays root and says so in the log.
+- At every start `/config` is tightened: `config.json` and `id_rsa` 600, `id_rsa.pub` and `known_hosts` 644, `history.json` and the logs 664, the folder without group or world write, other entries without world write. Only the first level is changed and no file is read.
+- Pulls no longer copy the remote side's file modes; new files and folders get their mode from `UMASK`.
+- Before a push, local entries below 664 (files) and 775 (folders) are raised to that, so the remote copy is group-writable. A single file pushed from the Explorer gets its remote mode set explicitly.
+- The post-sync permission fix only changes modes (on entries the app's user owns) when the app is not root.
+
 ## 2.6.3 (2026-11-17)
 
 - A pull whose remote pre-check fails or times out is now retried once after 15 seconds before it is reported as failed. Previously a single dropped connection skipped the pull and sent a sync-failure notification.

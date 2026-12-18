@@ -5,7 +5,7 @@ const cron = require('node-cron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
-const { spawn, execFile } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 const helmet = require('helmet');
 const chokidar = require('chokidar');
 const crypto = require('crypto');
@@ -50,6 +50,14 @@ const CONFIG_FILE = path.join(CONFIG_DIR, 'config.json');
 const HISTORY_FILE = path.join(CONFIG_DIR, 'history.json');
 const PUSH_LOG_FILE = path.join(CONFIG_DIR, 'push-sync.log');
 const PULL_LOG_FILE = path.join(CONFIG_DIR, 'pull-sync.log');
+
+// The container starts as root; this fixes the owner and modes of /config, creates the private SSH runtime
+// directory, applies UMASK and then drops to PUID:PGID (default 99:100) before anything else is created or
+// any lftp/ssh process starts. See permissions.js.
+const permissionsState = require('./permissions').bootstrap({
+  configDir: CONFIG_DIR,
+  runtimeDir: process.env.SSH_RUNTIME_DIR || '/run/lftp'
+});
 
 // Ensure directories and default files exist
 if (!fs.existsSync(CONFIG_DIR)) {
@@ -209,6 +217,21 @@ function persistKnownHostsIfChanged() {
     console.log('[SSH] Saved a new or changed host key to /config/known_hosts.');
   } catch (err) {
     console.error('[SSH] Could not save known_hosts to /config:', err.message);
+  }
+}
+
+// Before files are pushed, raise any local entry below ug+rwX,o+rX (files 664, directories 775) so that lftp's
+// mirror -R gives the remote copy modes the seedbox's torrent client can read, move and delete. Only entries
+// that are wrong are touched (find reads the inodes, chmod runs only where needed). Bounded and best effort:
+// a failure here is logged and the push goes ahead. A dry run never changes anything.
+function normalizeLocalModesSync(dir, workflow) {
+  try {
+    if (!dir || !fs.existsSync(dir)) return;
+    const own = typeof process.getuid === 'function' && process.getuid() !== 0 ? ['-user', String(process.getuid())] : [];
+    execFileSync('find', buildModeFixArgs(dir, own), { stdio: 'ignore', timeout: 30000 });
+  } catch (err) {
+    const msg = `[Permissions] Could not normalize modes in ${dir} before the push: ${err.message.split('\n')[0]}\n`;
+    appendLog(workflow, msg);
   }
 }
 
@@ -1338,8 +1361,23 @@ function runFixStep(name, args, callback) {
   });
 }
 
+// find arguments that chmod ug+rwX,o+rX only the entries whose mode is below that (see the notes in
+// fixOwnershipAndPermissions). `ownOnly` restricts it to entries owned by the calling user.
+function buildModeFixArgs(targetDir, ownOnly) {
+  return [targetDir, ...ownOnly, '(',
+    '(', '-type', 'd', '!', '-perm', '-775', ')', '-o',
+    '(', '!', '-type', 'd', '!', '-type', 'l', '(',
+      '!', '-perm', '-664', '-o', '-perm', '/111', '!', '-perm', '-111',
+    ')', ')',
+    ')', '-exec', 'chmod', 'ug+rwX,o+rX', '{}', '+'];
+}
+
 function fixOwnershipAndPermissions(targetDir, puid, pgid, callback) {
   const owner = `${puid}:${pgid}`;
+  // Running as the unprivileged user (the normal case): chown is not possible, and everything the app
+  // creates is already owned by it, so only modes are fixed, and only on entries this user owns.
+  const isRoot = typeof process.getuid !== 'function' || process.getuid() === 0;
+  const ownOnly = isRoot ? [] : ['-user', String(process.getuid())];
   // -h changes a symlink itself rather than whatever it points at, which may be
   // outside targetDir.
   const chownArgs = [targetDir,
@@ -1349,16 +1387,20 @@ function fixOwnershipAndPermissions(targetDir, puid, pgid, callback) {
   // ug+x,o+x on a file that already has any execute bit (that's what X means).
   // Symlinks are skipped: chmod would follow them. The outer ( ) matters,
   // without it -exec would bind only to the last branch.
-  const chmodArgs = [targetDir, '(',
-    '(', '-type', 'd', '!', '-perm', '-775', ')', '-o',
-    '(', '!', '-type', 'd', '!', '-type', 'l', '(',
-      '!', '-perm', '-664', '-o', '-perm', '/111', '!', '-perm', '-111',
-    ')', ')',
-    ')', '-exec', 'chmod', 'ug+rwX,o+rX', '{}', '+'];
+  const chmodArgs = buildModeFixArgs(targetDir, ownOnly);
+  if (!isRoot) return runFixStep('chmod', chmodArgs, callback);
   runFixStep('chown', chownArgs, (err) => {
     if (err) return callback(err);
     runFixStep('chmod', chmodArgs, callback);
   });
+}
+
+// The log line after a successful permissions pass: the owner part only applies when the app is root.
+function permissionsSuccessText(puid, pgid) {
+  const root = typeof process.getuid !== 'function' || process.getuid() === 0;
+  return root
+    ? `[Permissions] Successfully set owner to ${puid}:${pgid} and permissions to ug+rwX,o+rX.\n`
+    : `[Permissions] Permissions are ug+rwX,o+rX (running as ${process.getuid()}:${process.getgid()}, so new files are already owned by it).\n`;
 }
 
 function filterLogText(text, logLevel) {
@@ -2625,6 +2667,7 @@ function runPushSync(attempt = 0) {
   appendLog('push', startMsg);
   broadcast({ type: 'log', workflow: 'push', textRaw: startMsg, textClean: startMsg });
 
+  if (!config.syncDryRun) normalizeLocalModesSync(config.localPushDir || '/local-push', 'push');
   const args = lftpPtyArgsFor('push');
   lastSyncSpawnAt.push = Date.now();
   pushState.activeProcess = spawn('script', args, { detached: true });
@@ -2956,7 +2999,7 @@ quit
           appendLog('push', errorMsg);
           broadcast({ type: 'log', workflow: 'push', textRaw: errorMsg, textClean: errorMsg });
         } else {
-          const successMsg = `[Permissions] Successfully set owner to ${puid}:${pgid} and permissions to ug+rwX,o+rX.\n`;
+          const successMsg = permissionsSuccessText(puid, pgid);
           appendLog('push', successMsg);
           broadcast({ type: 'log', workflow: 'push', textRaw: successMsg, textClean: successMsg });
         }
@@ -3329,7 +3372,7 @@ set xfer:temp-file-name *.lftp
     broadcast({ type: 'log', workflow: 'pull', textRaw: limitMsg, textClean: limitMsg });
   }
 
-  let mirrorFlags = '-c -v --Move';
+  let mirrorFlags = '-c -v --Move --no-perms';   // --no-perms: new local files and folders get their mode from UMASK, not from the remote side
   if (config.syncDelete) {
     mirrorFlags += ' --delete';
   }
@@ -3576,7 +3619,7 @@ quit
           appendLog('pull', errorMsg);
           broadcast({ type: 'log', workflow: 'pull', textRaw: errorMsg, textClean: errorMsg });
         } else {
-          const successMsg = `[Permissions] Successfully set owner to ${puid}:${pgid} and permissions to ug+rwX,o+rX.\n`;
+          const successMsg = permissionsSuccessText(puid, pgid);
           appendLog('pull', successMsg);
           broadcast({ type: 'log', workflow: 'pull', textRaw: successMsg, textClean: successMsg });
         }
@@ -4432,9 +4475,12 @@ function pushSingleItem(localAbsPath, itemName, isDirectory, callback) {
       });
     }
 
+    if (!dryRun) normalizeLocalModesSync(localAbsPath, 'push');
     cmd += `mirror ${mirrorFlags} "${escapedLocal}/" "${remoteDest}"\n`;
   } else {
     cmd += `put -c "${escapedLocal}" -o "${remoteDest}"\n`;
+    // put leaves the mode to the remote side's umask; set one the torrent client can read and move
+    cmd += `chmod ${(0o666 & ~permissionsState.umask & 0o777).toString(8).padStart(3, '0')} "${remoteDest}"\n`;
   }
   // See the note on LFTP_DETACH_MARKER: `quit` while any transfer job is still
   // alive makes lftp fork into the background and the parent exit 0, which the
@@ -4597,7 +4643,7 @@ function pullSingleItem(remoteAbsPath, itemName, isDirectory, callback) {
     // behave the same as one pulled by the full sync. Deliberately NOT
     // including --Move (unlike the full sync): a one-off Explorer pull
     // shouldn't silently delete the remote source.
-    let mirrorFlags = '-c -v';
+    let mirrorFlags = '-c -v --no-perms';   // modes come from UMASK, not from the remote side
     if (config.syncDelete) mirrorFlags += ' --delete';
     if (dryRun) mirrorFlags += ' --dry-run';
     if (config.syncIgnoreTime) mirrorFlags += ' --ignore-time';

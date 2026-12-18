@@ -152,6 +152,11 @@ jobs:
           done
           docker logs lsm; exit 1
 
+      - name: Check ownership, modes and the privilege drop
+        run: |
+          docker rm -f lsm >/dev/null 2>&1 || true
+          sh test/permissions-smoke.sh lftp-sync-manager:test
+
       - name: Log in to Docker Hub
         uses: docker/login-action@v4
         with:
