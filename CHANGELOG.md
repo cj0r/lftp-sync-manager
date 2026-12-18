@@ -5,6 +5,7 @@ Every release of LFTP Sync Manager, newest first. Versions follow [semantic vers
 ## Unreleased
 
 - Updated ws (8.23.3), express-rate-limit (8.7.6) and helmet (9.0.0; the server's security header options are unaffected by its breaking changes)
+- Updated chokidar from 5.0.0 to 6.0.1 (a rewritten file watcher; used for the push folder watch)
 
 ## 2.6.3 (2026-11-17)
 
