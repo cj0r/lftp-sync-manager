@@ -2,6 +2,10 @@
 
 Every release of LFTP Sync Manager, newest first. Versions follow [semantic versioning](https://semver.org): a new major version means a setting or the `/config` layout has to change by hand.
 
+## Unreleased
+
+- Updated ws (8.23.3), express-rate-limit (8.7.6) and helmet (9.0.0; the server's security header options are unaffected by its breaking changes)
+
 ## 2.6.3 (2026-11-17)
 
 - A pull whose remote pre-check fails or times out is now retried once after 15 seconds before it is reported as failed. Previously a single dropped connection skipped the pull and sent a sync-failure notification.
