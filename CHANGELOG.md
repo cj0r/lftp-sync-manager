@@ -10,6 +10,8 @@ Every release of LFTP Sync Manager, newest first. Versions follow [semantic vers
 - Pulls no longer copy the remote side's file modes; new files and folders get their mode from `UMASK`.
 - Before a push, local entries below 664 (files) and 775 (folders) are raised to that. After a push, the pushed items get an explicit remote `chmod -R ug+rwX,o+rX` and every pushed folder gets `chmod 775`, because `mirror -R` leaves the modes to the remote server's umask and `chmod -R` does not change the folders themselves. A single file pushed from the Explorer gets its remote mode set explicitly.
 - The post-sync permission fix only changes modes (on entries the app's user owns) when the app is not root.
+- Updated ws (8.23.3), express-rate-limit (8.7.6) and helmet (9.0.0; the server's security header options are unaffected by its breaking changes)
+- Updated chokidar from 5.0.0 to 6.0.1 (a rewritten file watcher; used for the push folder watch)
 
 ## 2.6.3 (2026-11-17)
 
