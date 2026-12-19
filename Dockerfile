@@ -49,7 +49,7 @@ RUN (corepack enable pnpm 2>/dev/null || \
 
 # Copy only what the app runs, so nothing else in the build context (local
 # configs, notes, test captures) can end up in a published image.
-COPY server.js ./
+COPY server.js permissions.js ./
 COPY public ./public
 
 # Expose port
@@ -60,6 +60,11 @@ ENV PORT=9342
 # Production mode: Express answers errors without stack traces.
 ENV NODE_ENV=production
 ENV CONFIG_DIR=/config
+# The container starts as root, fixes /config, then runs the app (and lftp and ssh) as PUID:PGID with this umask.
+# 99:100 is Unraid's nobody:users; UMASK 002 makes new files 664 and directories 775. PUID=0 keeps running as root.
+ENV PUID=99
+ENV PGID=100
+ENV UMASK=002
 
 # Lets Docker, Unraid, Portainer and the like show whether the app is working.
 # /api/health is public and a loopback request is always allowed in. It fails

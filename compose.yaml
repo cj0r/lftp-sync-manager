@@ -19,6 +19,9 @@ services:
     #   - /run/lftp:mode=0700
     # Optional, see the README's Security section:
     # environment:
+    #   - PUID=99                                        # user and group the app runs as (Unraid nobody:users)
+    #   - PGID=100
+    #   - UMASK=002                                      # 002: files 664, folders 775; 000 matches UMASK=000 apps
     #   - TRUST_PROXY=loopback, linklocal, uniquelocal   # which proxies may set X-Forwarded-*
     #   - ALLOW_REMOTE_WITHOUT_AUTH=false                # true only if sign-in happens in front of it
     #   - SYNC_MAX_RUNTIME_MINUTES=240                   # stop a sync running longer than this (0 = never)
