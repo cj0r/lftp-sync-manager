@@ -2,6 +2,10 @@
 
 Every release of LFTP Sync Manager, newest first. Versions follow [semantic versioning](https://semver.org): a new major version means a setting or the `/config` layout has to change by hand.
 
+## Unreleased
+
+- The image now includes `tzdata`, so `TZ` also applies to `date`, lftp's own output and other tools in the container. Before, only the app's own timestamps followed `TZ` and everything else used UTC.
+
 ## 2.7.0 (2026-12-20)
 
 - Upgrading: the container now runs as `99:100` (Unraid's `nobody:users`) instead of root. Set `PUID` and `PGID` to the owner of your folders if they are different, or `PUID=0` to keep running as root. Nothing in `/local-pull` or `/local-push` is changed recursively.

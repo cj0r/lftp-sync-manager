@@ -54,6 +54,16 @@ echo "$out" | grep -qi 'not available' && fail "lftp as 99:100 reports: $out"
 docker exec -u 99:100 lsm-perm sh -c 'ssh -G example.invalid >/dev/null 2>/tmp/ssh-err || { cat /tmp/ssh-err; exit 1; }' || fail "ssh cannot run as 99:100 (no passwd entry?)"
 docker rm -f lsm-perm >/dev/null
 
+# time zone: libc must follow TZ (needs tzdata in the image)
+docker rm -f lsm-perm >/dev/null
+docker run -d --name lsm-perm -p 9342:9342 -v "$work/config:/config" -e TZ=America/New_York "$IMAGE" >/dev/null
+wait_up
+tz_out="$(docker exec lsm-perm date +%Z)"
+case "$tz_out" in EST|EDT) ;; *) fail "date does not follow TZ=America/New_York (prints $tz_out)";; esac
+docker rm -f lsm-perm >/dev/null
+docker run -d --name lsm-perm -p 9342:9342 -v "$work/config:/config" "$IMAGE" >/dev/null
+wait_up
+
 # 2. PUID=0 keeps running as root
 docker run -d --name lsm-perm -p 9342:9342 -v "$work/config:/config" -e PUID=0 "$IMAGE" >/dev/null
 wait_up

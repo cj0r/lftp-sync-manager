@@ -15,7 +15,8 @@ LABEL org.opencontainers.image.title="LFTP Sync Manager" \
 
 # Install system updates, lftp, openssh-client, util-linux (for PTY/script
 # support), and tini (see ENTRYPOINT below)
-RUN apk upgrade --no-cache && apk add --no-cache lftp openssh-client util-linux tini && \
+# tzdata: without it libc (date, lftp's own output, cron) ignores TZ and uses UTC; only Node's own timestamps followed it.
+RUN apk upgrade --no-cache && apk add --no-cache lftp openssh-client util-linux tini tzdata && \
     # Fail the build, not the container, if tini ever moves: a bad ENTRYPOINT
     # path only shows up as an image that refuses to start.
     test -x /sbin/tini
