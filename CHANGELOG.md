@@ -2,7 +2,7 @@
 
 Every release of LFTP Sync Manager, newest first. Versions follow [semantic versioning](https://semver.org): a new major version means a setting or the `/config` layout has to change by hand.
 
-## Unreleased
+## 2.7.1 (2026-12-20)
 
 - The image now includes `tzdata`, so `TZ` also applies to `date`, lftp's own output and other tools in the container. Before, only the app's own timestamps followed `TZ` and everything else used UTC.
 
