@@ -2,8 +2,9 @@
 
 Every release of LFTP Sync Manager, newest first. Versions follow [semantic versioning](https://semver.org): a new major version means a setting or the `/config` layout has to change by hand.
 
-## Unreleased
+## 2.7.0 (2026-12-20)
 
+- Upgrading: the container now runs as `99:100` (Unraid's `nobody:users`) instead of root. Set `PUID` and `PGID` to the owner of your folders if they are different, or `PUID=0` to keep running as root. Nothing in `/local-pull` or `/local-push` is changed recursively.
 - The container still starts as root, but now drops to `PUID:PGID` (default 99:100) with a configurable `UMASK` (default 002) before the web server or any lftp and ssh process starts. Everything the app creates is owned by that user. If `/config` cannot be made writable for it, the container stays root and says so in the log.
 - The account the container adds for `PUID:PGID` has `/bin/sh` as its shell (lftp starts its connect program through it, and `nologin` made every connection fail).
 - At every start `/config` is tightened: `config.json` and `id_rsa` 600, `id_rsa.pub` and `known_hosts` 644, `history.json` and the logs 664, the folder without group or world write, other entries without world write, and folders inside it get execute where they have read. Only the first level is changed and no file is read.
